@@ -210,6 +210,7 @@ async function startRepl(initialConfig) {
         '/model gas',
         '/liquid',
         '/solid',
+        '/plasma',
         '/gas',
       ];
       const hits = allCmds.filter(c => c.startsWith(line));
@@ -842,10 +843,11 @@ async function startRepl(initialConfig) {
         rl.setPrompt(getPrompt()); rl.prompt(); return;
       }
 
-      if (cmd === '/model' || cmd === '/models' || cmd === '/liquid' || cmd === '/solid' || cmd === '/gas') {
+      if (cmd === '/model' || cmd === '/models' || cmd === '/liquid' || cmd === '/solid' || cmd === '/gas' || cmd === '/plasma') {
         let targetArg = parts[1]?.trim();
         if (cmd === '/liquid') targetArg = 'liquid';
         else if (cmd === '/solid') targetArg = 'solid';
+        else if (cmd === '/plasma') targetArg = 'plasma';
         else if (cmd === '/gas') targetArg = 'gas';
 
         if (!cfg.isCustomEndpoint) {

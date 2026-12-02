@@ -23,7 +23,7 @@ const versionInfo = {
   release_date: new Date().toISOString().split('T')[0],
   // Clients older than min_version update on start without asking (from 2.5.11 on).
   min_version: '2.5.11',
-  notes: `v${VERSION}: corrige «Cannot find module './config'» al usar el navegador y los subagentes, y la actualización pasa a ser automática cuando es obligatoria. Planes nuevos: Code en todos los planes de pago y en la prueba gratis de 7 días.`,
+  notes: `v${VERSION}: llega Plasma 1.0, el modelo de eficiencia extrema entre Liquid y Solid, con 1M de contexto (/plasma o /model plasma).`,
   platforms: {
     darwin: "https://deiza.org/downloads/deiza-code.js",
     linux: "https://deiza.org/downloads/deiza-code.js",
