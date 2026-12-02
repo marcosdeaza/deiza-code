@@ -14,3 +14,7 @@ assert.ok(ui.modelBadge('deiza-plasma').includes('PLASMA 1.0'));
 const sel = ui.renderModelSelector('deiza-plasma');
 assert.ok(sel.includes('Deiza Plasma 1.0') && sel.includes('/model plasma') && sel.includes('[ACTIVO]'));
 console.log('models_plasma ok');
+const mascot = require('../src/mascot');
+assert.strictEqual(mascot.capuForm('deiza-plasma'), 'plasma');
+assert.strictEqual(mascot.capuLines('idle', 'plasma').length, 5);
+console.log('capu plasma ok');

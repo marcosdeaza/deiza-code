@@ -23,7 +23,7 @@ const versionInfo = {
   release_date: new Date().toISOString().split('T')[0],
   // Clients older than min_version update on start without asking (from 2.5.11 on).
   min_version: '2.5.11',
-  notes: `v${VERSION}: llega Plasma 1.0, el modelo de eficiencia extrema entre Liquid y Solid, con 1M de contexto (/plasma o /model plasma).`,
+  notes: `v${VERSION}: Capu tiene forma nueva para Plasma 1.0 (espacio profundo, con galaxia y anillo) y Plasma responde mucho más rápido.`,
   platforms: {
     darwin: "https://deiza.org/downloads/deiza-code.js",
     linux: "https://deiza.org/downloads/deiza-code.js",
