@@ -44,6 +44,7 @@ Modelos: Liquid (equilibrado: Liquid 6 desde el 13 de noviembre), Solid 5.5 (el 
 Ejemplos:
   deiza
   deiza --solid
+  deiza --plasma
   deiza --gas
   deiza --copilot
   deiza -p "añade tests a src/utils.js"${IS_CLOSED ? '' : `
@@ -212,6 +213,9 @@ async function main() {
       consumed.add(i);
     } else if (a === '--solid') {
       cfg.model = 'deiza-solid';
+      consumed.add(i);
+    } else if (a === '--plasma') {
+      cfg.model = 'deiza-plasma';
       consumed.add(i);
     } else if (a === '--gas') {
       cfg.model = 'deiza-gas';
