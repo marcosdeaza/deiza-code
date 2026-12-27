@@ -85,7 +85,6 @@ function createRemote({ base, headers, store, onEvent = () => {}, onDevices = ()
     async devices() {
       const r = await call('GET', '/devices');
       devices = (r.devices || []).map(d => ({ ...d, linked: Boolean(state.links[d.id]) }));
-      for (const id of Object.keys(state.links)) if (!devices.some(d => d.id === id)) { delete state.links[id]; channels.delete(id); store.set(state); }
       onDevices(devices);
       return devices;
     },
