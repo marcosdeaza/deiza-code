@@ -215,3 +215,33 @@ test('«max», el nombre antiguo, es Ultra', async () => {
   const r = await play([{ content: 'Hola.' }], { input: 'hola', effort: 'max' });
   assert.match(r.requests[0].body.messages[0].content, /Effort: ULTRA/);
 });
+
+test('el historial llega al modelo tal cual: nada inventado después de una herramienta, y con su razonamiento', async () => {
+  project();
+  const r = await play([{ reasoning: 'miro la carpeta', tools: [['list_dir', {}]] }, { content: 'Listo.' }]);
+  const sent = r.requests[1].body.messages;
+  assert.equal(sent.at(-1).role, 'tool');
+  assert.equal(sent.at(-2).reasoning_content, 'miro la carpeta');
+  assert.ok(!sent.some(m => /interrumpidas/.test(m.content || '')));
+});
+
+test('las marcas internas del modelo ni se ven ni se guardan: se vuelve a pedir', async () => {
+  project();
+  const r = await play([{ content: 'Ahora las pruebas.</think></think>\n<parameter name="command">npm test</parameter>' }, { content: 'Usa la etiqueta `<think>` así:\n```\n<think>hola</think>\n```\ny 3 < 5.' }], { input: 'hola' });
+  const text = r.of('text').map(e => e.delta).join('');
+  assert.doesNotMatch(text, /<\/think><\/think>|<parameter/);
+  assert.match(text, /`<think>` así/);
+  assert.match(text, /3 < 5\.$/);
+  assert.equal(r.requests.length, 2);
+  assert.equal(r.end.stopReason, 'done');
+});
+
+test('una sesión estropeada por la 3.0.1 se limpia al seguir', async () => {
+  project();
+  const messages = [{ role: 'system', content: 'x' }, { role: 'user', content: 'a' }, { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'list_dir', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'c1', content: '[]' }, { role: 'assistant', content: 'Acciones finalizadas o interrumpidas.' }, { role: 'assistant', content: 'Hecho.</tool_call></think></think>' }];
+  const r = await play([{ content: 'Sigo.' }], { input: 'sigue', messages });
+  const sent = JSON.stringify(r.requests[0].body.messages);
+  assert.doesNotMatch(sent, /interrumpidas|<\/think>/);
+  assert.match(sent, /Hecho\./);
+});

@@ -361,7 +361,7 @@ function createEngine({ post, surface = 'terminal', computer = null, computerToo
         messages.push({ role: 'assistant', content: r.text || '…' }, { role: 'user', content: 'La respuesta se cortó. Sigue desde ahí y termina con el informe.' });
         continue;
       }
-      messages.push({ role: 'assistant', content: r.text || null, tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: parseArgs(c.arguments) ? c.arguments || '{}' : '{}' } })) });
+      messages.push({ role: 'assistant', content: r.text || null, ...(r.reasoning ? { reasoning_content: r.reasoning.slice(-24000) } : {}), tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: parseArgs(c.arguments) ? c.arguments || '{}' : '{}' } })) });
       const results = await Promise.all(calls.map(async (c) => {
         const args = parseArgs(c.arguments);
         if (!args) return 'Error: los argumentos no son JSON válido.';
@@ -402,6 +402,7 @@ function createEngine({ post, surface = 'terminal', computer = null, computerToo
     const compactAt = Math.min(COMPACT_AT, Math.floor(limit * 0.7));
     const messages = Array.isArray(msg.messages) ? msg.messages : [];
     sanitizeHistory(messages);
+    for (const m of messages) delete m.reasoning_content;   // only useful inside the turn it belongs to
     const turn = { abort: new AbortController(), approvals: new Map(), inbox: [], interrupt: null };
     current = turn;
     const { abort, inbox } = turn;
@@ -604,6 +605,7 @@ function createEngine({ post, surface = 'terminal', computer = null, computerToo
               const target = COMPUTER_NAMES.has(name) ? '' : name === 'run_command' ? argField(args, 'command') : argField(args, 'path') || argField(args, 'url') || argField(args, 'query') || argField(args, 'from');
               post({ t: 'status', kind: 'tool', name, text: target, bytes: args.length });
             },
+            onLeak: () => { endThink(); if (textOpen) post({ t: 'text_end' }); prose = ''; visible = false; textOpen = false; hasTools = false; },
           }, {
             onRetry: (n, total) => post({ t: 'status', text: `Reconectando (${n}/${total})`, kind: 'thinking' }),
             onCut: () => post({ t: 'status', text: 'Se cortó la conexión; sigo desde donde estaba', kind: 'thinking' }),
@@ -642,7 +644,7 @@ function createEngine({ post, surface = 'terminal', computer = null, computerToo
         }
 
         const toolCalls = result.toolCalls.map(c => { const args = parseArgs(c.arguments); return { ...c, args, cut: args === null && looksTruncatedJson(c.arguments) }; });
-        messages.push({ role: 'assistant', content: text || (toolCalls.length ? null : ''), ...(toolCalls.length ? { tool_calls: toolCalls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args ? c.arguments || '{}' : '{}' } })) } : {}) });
+        messages.push({ role: 'assistant', content: text || (toolCalls.length ? null : ''), ...(toolCalls.length && result.reasoning ? { reasoning_content: result.reasoning.slice(-24000) } : {}), ...(toolCalls.length ? { tool_calls: toolCalls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args ? c.arguments || '{}' : '{}' } })) } : {}) });
         const truncated = ['length', 'incomplete'].includes(result.finishReason) || toolCalls.some(c => c.cut);
         if (!truncated) continuations = 0;
 

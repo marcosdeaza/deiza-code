@@ -203,14 +203,37 @@ function compactContext(messages, { force = false, threshold = COMPACT_THRESHOLD
   };
 }
 
+/** Where the model's own control marks start inside an answer (outside code), or -1. They are never meant to be read. */
+const LEAK = /<\/?(?:think|tool[_ ]calls?|invoke|budget:[\w:]+)\b[^>\n]*>|<\/?parameter(?:\s+name=[^>\n]*)?>|<[|｜][^>\n]{1,40}[|｜]>/g;
+function leakAt(text) {
+  const s = String(text || '');
+  if (!s.includes('<')) return -1;
+  for (const m of s.matchAll(LEAK)) {
+    const before = s.slice(0, m.index);
+    const fenced = (before.match(/```/g) || []).length % 2 === 1;
+    const inline = (before.slice(before.lastIndexOf('\n') + 1).match(/`/g) || []).length % 2 === 1;
+    if (!fenced && !inline) return m.index;
+  }
+  return -1;
+}
+
 /**
  * Ensures message history conforms to provider constraints.
- * Closes unclosed tool calls with matching responses, ensures every tool sequence
- * is followed by an assistant message, merges accidental duplicate consecutive turns,
- * and guarantees conversation begins with user.
+ * Closes unclosed tool calls with matching responses, merges accidental duplicate consecutive turns,
+ * and guarantees conversation begins with user. It never writes in the assistant's name: a made-up line after
+ * the tool results is the last thing the model reads, and it answers with broken calls and leaked markup.
  */
 function sanitizeHistory(messages) {
   if (!Array.isArray(messages) || messages.length === 0) return messages;
+
+  // 0. Lines 3.0.0 and 3.0.1 added after every tool result, and answers spoiled by them
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== 'assistant' || typeof m.content !== 'string' || !m.content) continue;
+    if (!m.tool_calls && /^Acciones (finalizadas|previas completadas) o interrumpidas\.$/.test(m.content.trim())) { messages.splice(i, 1); continue; }
+    const cut = leakAt(m.content);
+    if (cut >= 0) { m.content = m.content.slice(0, cut).trim() || (m.tool_calls ? null : '…'); }
+  }
 
   // 1. Repair any dangling tool_calls without matching tool responses
   for (let i = 0; i < messages.length; i++) {
@@ -229,27 +252,10 @@ function sanitizeHistory(messages) {
           j++;
         }
       }
-      if (j >= messages.length || messages[j].role !== 'assistant') {
-        messages.splice(j, 0, { role: 'assistant', content: 'Acciones finalizadas o interrumpidas.' });
-      }
     }
   }
 
-  // 2. Any orphan tool message not followed by assistant
-  let i = 0;
-  while (i < messages.length - 1) {
-    if (messages[i].role === 'tool' && messages[i + 1].role === 'user') {
-      messages.splice(i + 1, 0, { role: 'assistant', content: 'Acciones previas completadas o interrumpidas.' });
-      i += 2;
-    } else {
-      i++;
-    }
-  }
-  if (messages.length > 0 && messages[messages.length - 1].role === 'tool') {
-    messages.push({ role: 'assistant', content: 'Acciones previas completadas o interrumpidas.' });
-  }
-
-  // 3. Merge consecutive identical roles (except tool messages under assistant)
+  // 2. Merge consecutive identical roles (except tool messages under assistant)
   const mergeContent = (c1, c2) => {
     if (typeof c1 === 'string' && typeof c2 === 'string') {
       return (c1 ? c1 + '\n\n' : '') + c2;
@@ -262,7 +268,7 @@ function sanitizeHistory(messages) {
     return [...toParts(c1), ...toParts(c2)];
   };
 
-  i = 0;
+  let i = 0;
   while (i < messages.length - 1) {
     const cur = messages[i];
     const next = messages[i + 1];
@@ -278,7 +284,7 @@ function sanitizeHistory(messages) {
     }
   }
 
-  // 4. Ensure conversation after system prompt starts with user
+  // 3. Ensure conversation after system prompt starts with user
   let startIdx = (messages.length > 0 && messages[0].role === 'system') ? 1 : 0;
   while (messages.length > startIdx && (messages[startIdx].role === 'assistant' || messages[startIdx].role === 'tool')) {
     messages.splice(startIdx, 1);
@@ -287,4 +293,4 @@ function sanitizeHistory(messages) {
   return messages;
 }
 
-module.exports = { compactContext, sanitizeHistory, parseArgs };
+module.exports = { compactContext, sanitizeHistory, parseArgs, leakAt };

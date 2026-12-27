@@ -6,6 +6,7 @@ const http = require('http');
 const https = require('https');
 const { StringDecoder } = require('string_decoder');
 const { DEFAULT_MODEL, VERSION, RETIRED_MESSAGE } = require('./config');
+const { leakAt } = require('./history');
 
 const FATAL = new Set(['ABORTED', 'AUTH_EXPIRED', 'PLAN_REQUIRED', 'USAGE_LIMIT', 'MODEL_RETIRED', 'UPDATE_REQUIRED']);
 const API_EFFORT = { low: 'low', medium: 'medium', high: 'high', ultra: 'high', infinite: 'high' };
@@ -39,11 +40,11 @@ function apiError(status, body) {
   return make(`Error del motor (${status})${message ? `: ${message.slice(0, 300)}` : ''}`);
 }
 
-function streamCompletion(auth, { effort, messages, tools, toolChoice = 'auto', onChunk, onReasoning, onToolProgress, onQuota, maxTokens = 32768, signal }) {
+function streamCompletion(auth, { effort, messages, tools, toolChoice = 'auto', onChunk, onReasoning, onToolProgress, onQuota, maxTokens = 32768, temperature = 0.2, signal }) {
   return new Promise((resolve, reject) => {
     const custom = Boolean(auth.endpoint);
     const url = new URL(completionsUrl(auth));
-    const body = { model: custom ? auth.model || 'default' : DEFAULT_MODEL, messages, stream: true, temperature: 0.2, max_tokens: maxTokens, stream_options: { include_usage: true } };
+    const body = { model: custom ? auth.model || 'default' : DEFAULT_MODEL, messages, stream: true, temperature, max_tokens: maxTokens, stream_options: { include_usage: true } };
     if (!custom && API_EFFORT[effort]) body.reasoning_effort = API_EFFORT[effort];
     if (tools && tools.length) { body.tools = tools; body.tool_choice = toolChoice; }
     const payload = JSON.stringify(body);
@@ -59,7 +60,7 @@ function streamCompletion(auth, { effort, messages, tools, toolChoice = 'auto', 
       if (settled) return;
       settled = true;
       signal?.removeEventListener('abort', onAbort);
-      if (err) { const p = partial(); if (p) err.partial = p; reject(err); } else resolve(value);
+      if (err) { const p = err.leaked ? null : partial(); if (p) err.partial = p; reject(err); } else resolve(value);
     };
     function onAbort() { req?.destroy(); finish(new Error('ABORTED')); }
     if (signal?.aborted) return finish(new Error('ABORTED'));
@@ -75,9 +76,17 @@ function streamCompletion(auth, { effort, messages, tools, toolChoice = 'auto', 
       if (onQuota && String(res.headers['x-deiza-usage-state'] || '') === 'grace') onQuota({ state: 'grace' });
       const decoder = new StringDecoder('utf8');
       const calls = new Map();
-      let buffer = '', text = '', finishReason = null, usage = null;
+      let buffer = '', text = '', shown = 0, reasoning = '', finishReason = null, usage = null;
       const list = () => [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, c], i) => ({ id: c.id || `call_${Date.now().toString(36)}_${i}`, name: c.name, arguments: c.arguments }));
       partial = () => (text || calls.size ? { text, usage, finishReason: 'incomplete', toolCalls: list() } : null);
+      // Control marks of the model that slip into its text are neither shown nor stored: the answer is asked for again.
+      const show = (end) => {
+        const cut = leakAt(text);
+        if (cut >= 0) throw Object.assign(new Error('LEAKED_MARKUP'), { leaked: true, retryable: true });
+        const open = text.lastIndexOf('<');
+        const safe = !end && open >= shown && text.length - open < 48 && !/[>\n]/.test(text.slice(open)) ? open : text.length;
+        if (safe > shown) { onChunk?.(text.slice(shown, safe)); shown = safe; }
+      };
       const handle = (data) => {
         if (data === '[DONE]') return;
         let msg;
@@ -92,8 +101,8 @@ function streamCompletion(auth, { effort, messages, tools, toolChoice = 'auto', 
         if (choice.finish_reason) finishReason = choice.finish_reason;
         const delta = choice.delta || choice.message || {};
         const thought = delta.reasoning ?? delta.reasoning_content ?? '';
-        if (thought && onReasoning) onReasoning(thought);
-        if (delta.content) { text += delta.content; onChunk?.(delta.content); }
+        if (thought) { reasoning += thought; onReasoning?.(thought); }
+        if (delta.content) { text += delta.content; show(false); }
         for (const tc of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
           const idx = Number.isInteger(tc.index) ? tc.index : calls.size;
           let cur = calls.get(idx);
@@ -117,10 +126,10 @@ function streamCompletion(auth, { effort, messages, tools, toolChoice = 'auto', 
         try { lines.forEach(line); } catch (err) { finish(err); req.destroy(); }
       });
       res.on('end', () => {
-        try { line(buffer + decoder.end()); } catch (err) { return finish(err); }
+        try { line(buffer + decoder.end()); show(true); } catch (err) { return finish(err); }
         // The end of the connection alone does not prove the model finished its answer.
         const terminal = ['stop', 'tool_calls', 'length', 'content_filter', 'function_call'].includes(finishReason);
-        finish(null, { text, toolCalls: list(), finishReason: terminal ? finishReason : 'incomplete', usage });
+        finish(null, { text, reasoning, toolCalls: list(), finishReason: terminal ? finishReason : 'incomplete', usage });
       });
       res.on('close', () => { if (!res.complete) finish(new Error('La conexión con el motor se cerró antes de terminar.')); });
       res.on('error', finish);
@@ -151,10 +160,11 @@ const isOutage = (err) => !err.nonRetryable && !FATAL.has(String(err.message || 
 
 /** Retries what is temporary. A cut answer comes back as `finishReason: 'incomplete'`, never replayed. */
 async function streamWithRetry(auth, params, { onRetry, onCut } = {}) {
-  for (let attempt = 0; ; attempt++) {
-    try { return await streamCompletion(auth, params); } catch (err) {
+  for (let attempt = 0, leaks = 0; ; attempt++) {
+    try { return await streamCompletion(auth, leaks ? { ...params, temperature: 0.2 + 0.25 * leaks } : params); } catch (err) {
       const msg = String(err.message || '');
       if (params.signal?.aborted || FATAL.has(msg)) throw err;
+      if (err.leaked) { if (++leaks > 4) throw new Error('El modelo ha dado varias respuestas ilegibles seguidas. Vuelve a pedirlo.'); params.onLeak?.(); continue; }
       if (err.partial) { onCut?.(); return err.partial; }
       if (!isOutage(err) || attempt >= RETRY_MS.length) throw err;
       onRetry?.(attempt + 1, RETRY_MS.length);
