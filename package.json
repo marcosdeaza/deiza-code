@@ -1,28 +1,28 @@
 {
   "name": "deiza-code",
-  "version": "2.5.13",
-  "description": "Autonomous AI coding agent in your terminal. Native Deiza API integration, 1-click browser login, surgical code editing & adaptable to any LLM endpoint.",
-  "main": "src/index.js",
+  "version": "3.0.0",
+  "description": "Agente de programación de Deiza para la terminal: entiende tu proyecto, edita, ejecuta, navega y trabaja también en tus otros equipos.",
+  "main": "src/engine.js",
   "scripts": {
-    "test": "node test/models_l6.test.js && node test/models_plasma.test.js && node test/compaction.test.js && node test/follow_through.test.js && node test/attachments.test.js && node test/computer.test.js && node test/interruption_continuation.test.js && node test/long_run.test.js"
+    "test": "node --test --test-timeout=120000 test/*.test.js",
+    "bundle": "node scripts/bundle.js",
+    "package": "node scripts/package-release.js"
   },
   "bin": {
     "deiza": "./bin/deiza.js",
     "deiza-code": "./bin/deiza.js"
   },
   "keywords": [
-    "ai",
+    "deiza",
     "coding-agent",
     "cli",
-    "deiza",
-    "developer-tools",
-    "llm",
-    "code-assistant",
     "terminal",
-    "openai-compatible",
-    "ollama"
+    "developer-tools",
+    "browser-automation",
+    "web-scraping",
+    "openai-compatible"
   ],
-  "author": "Marcos De Aza <contact@deiza.org>",
+  "author": "Marcos de Aza <contact@deiza.org>",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -31,9 +31,13 @@
   "bugs": {
     "url": "https://github.com/marcosdeaza/deiza-code/issues"
   },
-  "homepage": "https://deiza.org/download",
+  "homepage": "https://deiza.org/code",
   "engines": {
     "node": ">=18.0.0"
   },
-  "preferGlobal": true
+  "preferGlobal": true,
+  "files": [
+    "bin",
+    "src"
+  ]
 }

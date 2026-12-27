@@ -141,8 +141,11 @@ function createTaskCompletion({ request, mode = 'build', messages = [], context 
     return { pending, promise };
   }
 
+  /** A review costs one more call: only when something suggests the work is not finished. */
   function needsReview(text) {
-    return actionRequested || evidence.length > 0 || !String(text || '').trim();
+    const { pending, promise } = pendingWork(text);
+    const last = evidence[evidence.length - 1];
+    return !String(text || '').trim() || pending.length > 0 || promise || Boolean(last && last.failed) || (actionRequested && !planOnly && successfulTools === 0 && !isQuestion);
   }
 
   function reviewMessages(text, { images = [] } = {}) {

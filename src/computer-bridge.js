@@ -4,7 +4,6 @@ const path = require('path');
 const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
-const { COMPUTER_NAMES } = require('./computer-tools');
 
 const COMPUTER_BRIDGE_HINT = 'Abre Deiza para usar el navegador y el control del equipo desde la terminal.';
 const CLI_COMPUTER_SESSION = `cli_${crypto.randomBytes(12).toString('hex')}`;
@@ -83,21 +82,18 @@ function requestComputerBridge(endpoint, body, { signal } = {}) {
   });
 }
 
-const ComputerTools = Object.fromEntries([...COMPUTER_NAMES].map(name => [name, async (args, ctx = {}) => {
+/** One browser or desktop action through the running app. */
+async function bridgeTool(name, args, { signal, mode, sessionId } = {}) {
   try {
-    const response = await requestComputerBridge('/tool', {
-      name, args, sessionId: ctx.cfg?.computerSessionId || CLI_COMPUTER_SESSION,
-      folder: process.cwd(), mode: ctx.mode || 'build',
-    }, { signal: ctx.signal });
+    const response = await requestComputerBridge('/tool', { name, args, sessionId: sessionId || CLI_COMPUTER_SESSION, folder: process.cwd(), mode: mode || 'build' }, { signal });
     if (!response?.result || typeof response.result !== 'object') return { error: 'Deiza no devolvió el resultado de la acción.' };
     return response.result;
   } catch (err) {
     return err.message === 'ABORTED' ? { error: 'Acción detenida.', aborted: true } : { error: err.message };
   }
-}]));
-
-function computerModelHasVision(cfg) {
-  return cfg?.isCustomEndpoint ? cfg.vision !== false : (!/^deiza-gas(?:-|$)/.test(String(cfg?.model || '')) || (require('./config').gas55Live() && cfg?.model !== 'deiza-gas-4.5'));
 }
 
-module.exports = { ComputerTools, computerBridgeFile, requestComputerBridge, computerModelHasVision };
+/** Is Deiza for desktop running here? */
+const bridgeAvailable = () => requestComputerBridge('/state').then(() => true, () => false);
+
+module.exports = { bridgeTool, bridgeAvailable, computerBridgeFile, requestComputerBridge };

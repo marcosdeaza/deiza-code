@@ -13,9 +13,11 @@ const https = require('https');
 const crypto = require('crypto');
 const readline = require('readline');
 const { spawn } = require('child_process');
-const { C, box } = require('./ui');
-const { saveConfig, DEFAULT_DEIZA_API, isDeizaHost } = require('./config');
+const { C } = require('./ui');
+const { saveConfig, DEFAULT_DEIZA_API, isDeizaHost, VERSION } = require('./config');
 
+// The account server is deiza.org, or this computer while developing.
+const trustedBase = (url) => isDeizaHost(url) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(String(url || ''));
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const PREFERRED_PORT = 54321;
 
@@ -114,7 +116,7 @@ function jsonRequest(method, urlStr, { apiKey, body, timeout = 8000 } = {}) {
     }
     const client = url.protocol === 'https:' ? https : http;
     const payload = body ? JSON.stringify(body) : null;
-    const headers = { 'Accept': 'application/json', 'User-Agent': 'deiza-code' };
+    const headers = { 'Accept': 'application/json', 'User-Agent': `deiza-code/${VERSION}` };
     if (apiKey) {
       headers['Authorization'] = `Bearer ${apiKey}`;
       headers['X-Api-Key'] = apiKey;
@@ -152,17 +154,6 @@ async function fetchUsage(apiKey, accountBase = DEFAULT_DEIZA_API) {
   return res.data;
 }
 
-async function fetchModels(apiKey, accountBase = DEFAULT_DEIZA_API) {
-  const fallback = [
-    { id: 'deiza-liquid', name: 'Deiza Liquid', description: 'Equilibrado y agéntico.' },
-    { id: 'deiza-solid', name: 'Deiza Solid 5.5', description: 'El más capaz: metódico, código e investigación.' },
-    { id: 'deiza-gas', name: require('./config').MODEL_INFO['deiza-gas'].name, description: 'El más rápido y ligero.' },
-  ];
-  const res = await jsonRequest('GET', `${accountBase}/api/code/models`, { apiKey, timeout: 5000 });
-  if (res.ok && res.data && Array.isArray(res.data.models) && res.data.models.length) return res.data.models;
-  return fallback;
-}
-
 /**
  * Validate an API key against the Deiza account server.
  */
@@ -193,14 +184,14 @@ function applyLogin(currentConfig, check) {
     loggedInAt: new Date().toISOString(),
   };
   saveConfig(newConfig);
-  console.log(`\n  ${C.green}✓ Sesión iniciada.${C.reset} Cuenta: ${C.bold}${newConfig.email}${C.reset} · Plan: ${C.granateBold}[${String(newConfig.plan).toUpperCase()}]${C.reset}\n`);
+  console.log(`\n  ${C.green}✓${C.reset} Sesión iniciada como ${C.bold}${newConfig.email}${C.reset}\n`);
   return newConfig;
 }
 
 const SUCCESS_PAGE = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Deiza Code conectado</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0c0a09;color:#f5f5f4;font-family:-apple-system,Segoe UI,Inter,sans-serif}
-.card{max-width:420px;padding:40px 44px;border:1px solid #3f2a2d;border-radius:20px;background:#161213;text-align:center}
-h1{font-size:22px;margin:0 0 10px;color:#e17080}p{color:#a8a29e;line-height:1.5;margin:0}code{color:#f5f5f4}</style></head>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#1c1b1a;color:#edebe8;font-family:-apple-system,Segoe UI,Inter,sans-serif}
+.card{max-width:420px;padding:40px;text-align:center}
+h1{font-size:22px;margin:0 0 10px;font-weight:600}p{color:#a8a29e;line-height:1.5;margin:0}code{color:#f5f5f4}</style></head>
 <body><div class="card"><h1>Terminal conectada</h1><p>Deiza Code ya tiene acceso a tu cuenta.<br>Puedes cerrar esta pestaña y volver a la consola.</p></div>
 <script>setTimeout(function(){try{window.close()}catch(e){}},1800)</script></body></html>`;
 
@@ -209,7 +200,7 @@ h1{font-size:22px;margin:0 0 10px;color:#e17080}p{color:#a8a29e;line-height:1.5;
  * to http://127.0.0.1:<port>/callback. The user can also paste the key by hand meanwhile.
  */
 function runBrowserOAuthFlow(currentConfig = {}, { rl } = {}) {
-  const accountBase = isDeizaHost(currentConfig.accountBase) ? currentConfig.accountBase : DEFAULT_DEIZA_API;
+  const accountBase = trustedBase(currentConfig.accountBase) ? currentConfig.accountBase : DEFAULT_DEIZA_API;
   const state = crypto.randomBytes(16).toString('hex');
 
   return new Promise((resolve, reject) => {
@@ -280,9 +271,9 @@ function runBrowserOAuthFlow(currentConfig = {}, { rl } = {}) {
       }
       const authUrl = `${accountBase}/cli/auth?port=${port}&state=${state}`;
 
-      console.log(`\n${C.granateBold}Conectando con Deiza...${C.reset}`);
-      console.log(`  ${C.white}Abriendo tu navegador para iniciar sesión.${C.reset}`);
-      console.log(`  ${C.gray}Si no se abre, entra manualmente en:${C.reset}\n  ${C.granate}${authUrl}${C.reset}\n`);
+      console.log(`\n${C.bold}Conectando con Deiza...${C.reset}`);
+      console.log(`  ${C.reset}Abriendo tu navegador para iniciar sesión.${C.reset}`);
+      console.log(`  ${C.gray}Si no se abre, entra manualmente en:${C.reset}\n  ${C.blue}${authUrl}${C.reset}\n`);
       openBrowser(authUrl);
 
       timer = setTimeout(() => finish(new Error('Tiempo de espera agotado (5 min). Ejecuta /login para reintentar.')), LOGIN_TIMEOUT_MS);
@@ -302,7 +293,7 @@ function runBrowserOAuthFlow(currentConfig = {}, { rl } = {}) {
         const check = await validateApiKey(key, accountBase);
         if (finished) return;
         if (check.valid) return finish(null, applyLogin(currentConfig, check));
-        console.log(`  ${C.granateBright}✖ ${check.error}${C.reset}`);
+        console.log(`  ${C.red}✖ ${check.error}${C.reset}`);
         if (check.plan === 'free') return finish(new Error(check.error));
       }
     })();
@@ -313,11 +304,11 @@ function runBrowserOAuthFlow(currentConfig = {}, { rl } = {}) {
  * Manual key input with backend verification (SSH, Docker, servers).
  */
 async function fallbackManualLogin(currentConfig = {}, { rl } = {}) {
-  const accountBase = isDeizaHost(currentConfig.accountBase) ? currentConfig.accountBase : DEFAULT_DEIZA_API;
-  console.log(`\n  1. Abre en cualquier navegador: ${C.granate}${accountBase}/cli/auth${C.reset}`);
+  const accountBase = trustedBase(currentConfig.accountBase) ? currentConfig.accountBase : DEFAULT_DEIZA_API;
+  console.log(`\n  1. Abre en cualquier navegador: ${C.blue}${accountBase}/cli/auth${C.reset}`);
   console.log(`  2. Pulsa "Autorizar Deiza Code" y copia la clave (empieza por ${C.bold}dz_${C.reset})\n`);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const answer = await askLine(`  ${C.granateBold}Pega tu API Key de Deiza: ${C.reset}`, { rl });
+    const answer = await askLine(`  ${C.bold}Pega tu API Key de Deiza: ${C.reset}`, { rl });
     const key = cleanKey(answer);
     if (!key) {
       console.log(`  ${C.gray}No se ha introducido ninguna clave.${C.reset}`);
@@ -326,26 +317,17 @@ async function fallbackManualLogin(currentConfig = {}, { rl } = {}) {
     console.log(`  ${C.gray}Verificando API Key con Deiza...${C.reset}`);
     const check = await validateApiKey(key, accountBase);
     if (check.valid) return applyLogin(currentConfig, check);
-    console.log(`  ${C.granateBright}✖ ${check.error}${C.reset}\n`);
+    console.log(`  ${C.red}✖ ${check.error}${C.reset}\n`);
     if (check.plan === 'free') throw new Error(check.error);
   }
   throw new Error('No se pudo verificar la API Key. Ejecuta /login para reintentar.');
 }
 
-/**
- * Interactive login: Browser (1) or API key (2).
- */
+/** Browser login; on a server or over SSH, where no browser opens, the key is pasted. */
 async function runLoginFlow(currentConfig = {}, { rl, reason } = {}) {
-  if (reason) console.log(`\n  ${C.gold}${reason}${C.reset}`);
-  console.log(`\n${C.granateDark}┌─ ${C.bold}${C.granateBright}Conectar Cuenta de Deiza${C.reset} ${C.granateDark}${'─'.repeat(31)}┐${C.reset}`);
-  console.log(`  ${C.granateDark}│${C.reset}  ${C.bold}[1]${C.reset} ${C.white}Navegador Web${C.reset} ${C.gray}(Recomendado · 1 clic con tu sesión activa)${C.reset}`);
-  console.log(`  ${C.granateDark}│${C.reset}  ${C.bold}[2]${C.reset} ${C.white}API Key Directa${C.reset} ${C.gray}(Terminales SSH, Docker o servidores)${C.reset}`);
-  console.log(`${C.granateDark}└────────────────────────────────────────────────────────────┘${C.reset}`);
-
-  const answer = await askLine(`  ${C.rose}Selecciona opción [1/2] (Enter para 1): ${C.reset}`, { rl });
-  const choice = String(answer || '').trim();
-  if (choice === '2') return fallbackManualLogin(currentConfig, { rl });
-  return runBrowserOAuthFlow(currentConfig, { rl });
+  if (reason) console.log(`\n  ${reason}`);
+  const noBrowser = Boolean(process.env.SSH_CONNECTION || process.env.SSH_TTY) || (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY);
+  return noBrowser ? fallbackManualLogin(currentConfig, { rl }) : runBrowserOAuthFlow(currentConfig, { rl });
 }
 
 /**
@@ -354,7 +336,7 @@ async function runLoginFlow(currentConfig = {}, { rl, reason } = {}) {
  * instead of a cryptic API error later.
  */
 async function ensureAuthenticated(cfg, { rl, force = false } = {}) {
-  const accountBase = isDeizaHost(cfg.accountBase) ? cfg.accountBase : DEFAULT_DEIZA_API;
+  const accountBase = trustedBase(cfg.accountBase) ? cfg.accountBase : DEFAULT_DEIZA_API;
   if (!force && cfg.apiKey) {
     const usage = await fetchUsage(cfg.apiKey, accountBase);
     if (usage && usage.plan) {
@@ -365,7 +347,7 @@ async function ensureAuthenticated(cfg, { rl, force = false } = {}) {
     // Server unreachable but a key exists: let the user in and validate lazily.
     const ping = await jsonRequest('GET', `${accountBase}/api/health`, { timeout: 4000 });
     if (!ping.ok && ping.status === 0) {
-      console.log(`\n  ${C.gold}⚠ No se pudo contactar con deiza.org; se usará la sesión guardada.${C.reset}`);
+      console.log(`\n  ${C.amber}⚠ No se pudo contactar con deiza.org; se usará la sesión guardada.${C.reset}`);
       return cfg;
     }
     return runLoginFlow(cfg, { rl, reason: 'Tu sesión anterior ya no es válida. Inicia sesión de nuevo.' });
@@ -379,7 +361,6 @@ module.exports = {
   fallbackManualLogin,
   ensureAuthenticated,
   validateApiKey,
-  fetchModels,
   fetchUsage,
   askLine,
   openBrowser,

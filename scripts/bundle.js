@@ -1,116 +1,51 @@
+/**
+ * Packs the CLI into a single file, keeping each module in its own scope.
+ *   node scripts/bundle.js [--flavor open|closed] [--out <file>]
+ *   open   → GitHub edition: any OpenAI-compatible engine can be plugged in (default)
+ *   closed → the one deiza.org installs: Sū-27 only
+ */
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+const arg = (flag, fallback) => { const i = process.argv.indexOf(flag); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback; };
+const FLAVOR = arg('--flavor', 'open') === 'closed' ? 'closed' : 'open';
+const OUT = path.resolve(ROOT, arg('--out', 'dist/deiza-code.js'));
 
-// node scripts/bundle.js [--flavor open|closed] [--out <file>]
-//   open   -> GitHub edition: any OpenAI-compatible engine can be plugged in (default)
-//   closed -> deiza.org installer edition: Deiza Omniscient only, no endpoint options
-const argv = process.argv.slice(2);
-const argValue = (flag, def) => { const i = argv.indexOf(flag); return i !== -1 && argv[i + 1] ? argv[i + 1] : def; };
-const FLAVOR = argValue('--flavor', 'open') === 'closed' ? 'closed' : 'open';
-const OUT = argValue('--out', FLAVOR === 'closed' ? 'dist/deiza-code-closed.js' : 'dist/deiza-code.js');
-
-function read(rel) {
-  return fs.readFileSync(path.join(ROOT, rel), 'utf-8');
+const modules = new Map();
+function add(file) {
+  const id = path.relative(ROOT, file).split(path.sep).join('/');
+  if (modules.has(id)) return id;
+  modules.set(id, '');
+  const code = fs.readFileSync(file, 'utf8').replace(/^#!.*\n/, '')
+    .replace(/require\((['"])(\.[^'"]+)\1\)/g, (_, q, rel) => `__require('${add(require.resolve(path.resolve(path.dirname(file), rel)))}')`);
+  modules.set(id, code);
+  return id;
 }
-
-// Strip require('./...') and duplicate built-in requires and module.exports = ...
-function cleanCode(code) {
-  return code
-    .replace(/^#!\/usr\/bin\/env node\s*/g, '')
-    .replace(/const\s+(fs|path|os|http|https|crypto|readline)\s*=\s*require\(['"][^'"]+['"]\);?/g, '')
-    .replace(/const\s+\{[^}]+\}\s*=\s*require\(['"]child_process['"]\);?/g, '')
-    .replace(/const\s+\{[^}]+\}\s*=\s*require\(['"]\.\.?\/[^'"]+['"]\);?/g, '')
-    .replace(/const\s+[^=]+\s*=\s*require\(['"]\.\.?\/[^'"]+['"]\);?/g, '')
-    // inline uses (require('./config').X): every module shares one scope in the bundle, so X is already there
-    .replace(/require\(['"]\.\.?\/[\w-]+['"]\)\./g, '')
-    .replace(/module\.exports\s*=\s*\{[\s\S]*?\};?/g, '');
-}
-
-const header = `#!/usr/bin/env node
-
-/**
- * DEIZA CODE — Autonomous Terminal Coding Agent
- * Official Standalone CLI Distribution (${FLAVOR === 'closed' ? 'Deiza Omniscient edition' : 'open edition'})
- * Powered by Deiza Liquid, Solid and Gas
- * https://deiza.org
- */
-
+const entry = add(path.join(ROOT, 'bin/deiza.js'));
+const { VERSION } = require('../src/config');
+const body = [...modules].map(([id, code]) => `__modules['${id}'] = function (module, exports, __require) {\n${code}\n};`).join('\n\n');
+const out = `#!/usr/bin/env node
+/* DEIZA CODE BUNDLE ${VERSION} (${FLAVOR}) · https://deiza.org/code · MIT */
 'use strict';
-
 const DEIZA_FLAVOR = '${FLAVOR}';
-
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-const http = require('http');
-const https = require('https');
-const crypto = require('crypto');
-const readline = require('readline');
-const { exec, spawn, spawnSync, execSync, execFileSync } = require('child_process');
-`;
-
-const uiCode = cleanCode(read('src/ui.js'));
-const mascotCode = cleanCode(read('src/mascot.js'));
-const configCode = cleanCode(read('src/config.js'));
-const sessionCode = cleanCode(read('src/session.js'));
-const clipboardCode = cleanCode(read('src/clipboard.js'));
-const contextCode = cleanCode(read('src/context.js'));
-const computerToolsCode = cleanCode(read('src/computer-tools.js'));
-const computerBridgeCode = cleanCode(read('src/computer-bridge.js'));
-const attachmentStoreCode = cleanCode(read('src/attachment-store.js'));
-const attachmentsCode = cleanCode(read('src/attachments.js'));
-const toolsCode = cleanCode(read('src/tools.js'));
-const promptCode = cleanCode(read('src/prompt.js'));
-const agentCode = cleanCode(read('src/agent.js'));
-const authCode = cleanCode(read('src/auth.js'));
-const indexCode = cleanCode(read('src/index.js'));
-const binCode = cleanCode(read('bin/deiza.js'));
-
-const fullBundle = [
-  header,
-  '// ── 1. Configuration ──',
-  configCode,
-  '// ── 2. UI & Terminal Aesthetics ──',
-  uiCode,
-  '// ── 2b. Capu, la mascota ──',
-  mascotCode,
-  '// ── 3. Session Persistence ──',
-  sessionCode,
-  '// ── 4. Clipboard & Image Detection ──',
-  clipboardCode,
-  '// ── 5. Workspace Context ──',
-  contextCode,
-  '// ── 5b. Browser and Computer Tool Contracts ──',
-  computerToolsCode,
-  '// ── 5c. Local Desktop App Bridge ──',
-  computerBridgeCode,
-  '// ── 5d. User Attachments and Safe ZIP Extraction ──',
-  attachmentStoreCode,
-  attachmentsCode,
-  '// ── 6. Execution Tools ──',
-  toolsCode,
-  '// ── 7. System Prompt ──',
-  promptCode,
-  '// ── 8. Agent Engine & LLM Client ──',
-  agentCode,
-  '// ── 9. Authentication & Browser Flow ──',
-  authCode,
-  '// ── 10. Interactive REPL & Commands ──',
-  indexCode,
-  '// ── 11. Main Entrypoint ──',
-  binCode,
-].join('\n\n');
-
-const bundlePath = path.resolve(ROOT, OUT);
-fs.mkdirSync(path.dirname(bundlePath), { recursive: true });
-const stray = fullBundle.match(/require\(['"]\.\.?\/[^'"]+['"]\)/g);
-if (stray) {
-  console.error(`bundle: unresolved local require(s) left in the bundle: ${[...new Set(stray)].join(', ')}`);
-  process.exit(1);
+const __modules = Object.create(null);
+const __cache = Object.create(null);
+function __require(id) {
+  if (__cache[id]) return __cache[id].exports;
+  const module = __cache[id] = { exports: {} };
+  __modules[id](module, module.exports, __require);
+  return module.exports;
 }
-fs.writeFileSync(bundlePath, fullBundle, 'utf-8');
-fs.chmodSync(bundlePath, 0o755);
 
-console.log(`Bundled ${FLAVOR} edition to ${bundlePath} (${fs.statSync(bundlePath).size} bytes)`);
+${body}
+
+__require('${entry}');
+`;
+fs.mkdirSync(path.dirname(OUT), { recursive: true });
+fs.writeFileSync(OUT, out);
+fs.chmodSync(OUT, 0o755);
+const check = spawnSync(process.execPath, [OUT, '--version'], { encoding: 'utf8', env: { ...process.env, DEIZA_NO_UPDATE: '1' } });
+if (check.status !== 0 || check.stdout.trim() !== `deiza-code ${VERSION}`) { console.error(`bundle roto:\n${check.stdout}${check.stderr}`); process.exit(1); }
+console.log(`${path.relative(ROOT, OUT)} · ${FLAVOR} · ${modules.size} módulos · ${Math.round(out.length / 1024)} KB`);

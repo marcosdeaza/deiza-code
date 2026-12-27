@@ -1,67 +1,38 @@
+/**
+ * Release files for deiza.org/downloads, in dist/downloads:
+ *   node scripts/package-release.js "Notas de la versión" [--min 3.0.0]
+ * Clients below min_version cannot go on without updating.
+ */
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
+const { VERSION } = require('../src/config');
 
 const ROOT = path.resolve(__dirname, '..');
-const DIST = path.join(ROOT, 'dist');
-const DOWNLOADS = path.join(DIST, 'downloads');
+const OUT = path.join(ROOT, 'dist/downloads');
+const notes = process.argv[2];
+if (!notes || notes.startsWith('--')) { console.error('Uso: node scripts/package-release.js "Notas de la versión" [--min x.y.z]'); process.exit(1); }
+const at = process.argv.indexOf('--min');
+const min = at > 0 ? process.argv[at + 1] : VERSION;
 
-fs.mkdirSync(DOWNLOADS, { recursive: true });
+fs.rmSync(OUT, { recursive: true, force: true });
+execFileSync(process.execPath, ['scripts/bundle.js', '--flavor', 'closed', '--out', 'dist/downloads/deiza-code.js'], { cwd: ROOT, stdio: 'inherit' });
+const bundle = fs.readFileSync(path.join(OUT, 'deiza-code.js'));
+const sha256 = crypto.createHash('sha256').update(bundle).digest('hex');
+const url = 'https://deiza.org/downloads/deiza-code.js';
+fs.writeFileSync(path.join(OUT, 'version.json'), `${JSON.stringify({ version: VERSION, release_date: new Date().toISOString().slice(0, 10), min_version: min, notes, sha256, bytes: bundle.length, platforms: { darwin: url, linux: url, win32: url } }, null, 2)}\n`);
 
-// 1. Build open bundle
-const flavor = process.argv.includes('--closed') ? 'closed' : 'open';
-execSync(`node scripts/bundle.js --flavor ${flavor}`, { cwd: ROOT, stdio: 'inherit' });
-
-// 2. Copy bundle to downloads
-fs.copyFileSync(path.join(DIST, flavor === 'closed' ? 'deiza-code-closed.js' : 'deiza-code.js'), path.join(DOWNLOADS, 'deiza-code.js'));
-fs.chmodSync(path.join(DOWNLOADS, 'deiza-code.js'), 0o755);
-
-// 3. Write version.json
-const { VERSION } = require('../src/config');
-const versionInfo = {
-  version: VERSION,
-  release_date: new Date().toISOString().split('T')[0],
-  // Clients older than min_version update on start without asking (from 2.5.11 on).
-  min_version: '2.5.11',
-  notes: `v${VERSION}: Capu tiene forma nueva para Plasma 1.0 (espacio profundo, con galaxia y anillo) y Plasma responde mucho más rápido.`,
-  platforms: {
-    darwin: "https://deiza.org/downloads/deiza-code.js",
-    linux: "https://deiza.org/downloads/deiza-code.js",
-    win32: "https://deiza.org/downloads/deiza-code.js"
-  }
-};
-fs.writeFileSync(path.join(DOWNLOADS, 'version.json'), JSON.stringify(versionInfo, null, 2) + '\n', 'utf-8');
-
-// 4. Create package staging directories
-const staging = path.join(DIST, '.staging');
-if (fs.existsSync(staging)) fs.rmSync(staging, { recursive: true, force: true });
-fs.mkdirSync(staging, { recursive: true });
-
-const readme = 'DEIZA CODE - Autonomous Terminal Coding Agent\nhttps://deiza.org/code\n';
-fs.writeFileSync(path.join(staging, 'README.txt'), readme, 'utf-8');
-fs.copyFileSync(path.join(DOWNLOADS, 'deiza-code.js'), path.join(staging, 'deiza-code.js'));
-
-// Windows zip
-const winCmd = '@echo off\r\nnode "%~dp0deiza-code.js" %*\r\n';
-fs.writeFileSync(path.join(staging, 'deiza.cmd'), winCmd, 'utf-8');
-fs.writeFileSync(path.join(staging, 'deiza-code.cmd'), winCmd, 'utf-8');
-execSync(`cd "${staging}" && zip -q "${path.join(DOWNLOADS, 'deiza-code-windows.zip')}" deiza.cmd deiza-code.cmd deiza-code.js README.txt`, { stdio: 'inherit' });
-
-// Linux tar.gz
-fs.rmSync(path.join(staging, 'deiza.cmd'), { force: true });
-fs.rmSync(path.join(staging, 'deiza-code.cmd'), { force: true });
-const unixLauncher = '#!/usr/bin/env bash\nexec node "$(dirname "$0")/deiza-code.js" "$@"\n';
-fs.writeFileSync(path.join(staging, 'deiza'), unixLauncher, { mode: 0o755 });
-execSync(`cd "${staging}" && tar -czf "${path.join(DOWNLOADS, 'deiza-code-linux.tar.gz')}" deiza deiza-code.js README.txt`, { stdio: 'inherit' });
-
-// Darwin zip
-execSync(`cd "${staging}" && zip -q "${path.join(DOWNLOADS, 'deiza-code-darwin.zip')}" deiza deiza-code.js README.txt`, { stdio: 'inherit' });
-
-// Clean staging
-fs.rmSync(staging, { recursive: true, force: true });
-
-console.log('Successfully generated all release assets in dist/downloads:');
-for (const f of fs.readdirSync(DOWNLOADS)) {
-  const st = fs.statSync(path.join(DOWNLOADS, f));
-  console.log(` - ${f} (${st.size} bytes)`);
-}
+const stage = path.join(ROOT, 'dist/.staging');
+fs.rmSync(stage, { recursive: true, force: true });
+fs.mkdirSync(stage, { recursive: true });
+fs.writeFileSync(path.join(stage, 'deiza-code.js'), bundle, { mode: 0o755 });
+fs.writeFileSync(path.join(stage, 'LEEME.txt'), 'Deiza Code. Necesita Node.js 18 o posterior.\nhttps://deiza.org/code\n');
+fs.writeFileSync(path.join(stage, 'deiza'), '#!/bin/sh\nexec node "$(dirname "$0")/deiza-code.js" "$@"\n', { mode: 0o755 });
+fs.writeFileSync(path.join(stage, 'deiza.cmd'), '@echo off\r\nnode "%~dp0deiza-code.js" %*\r\n');
+const run = (cmd, args) => execFileSync(cmd, args, { cwd: stage, stdio: 'inherit' });
+run('zip', ['-q', path.join(OUT, 'deiza-code-windows.zip'), 'deiza.cmd', 'deiza-code.js', 'LEEME.txt']);
+run('zip', ['-q', path.join(OUT, 'deiza-code-darwin.zip'), 'deiza', 'deiza-code.js', 'LEEME.txt']);
+run('tar', ['-czf', path.join(OUT, 'deiza-code-linux.tar.gz'), 'deiza', 'deiza-code.js', 'LEEME.txt']);
+fs.rmSync(stage, { recursive: true, force: true });
+console.log(`Deiza Code ${VERSION} · mínima ${min} · ${sha256.slice(0, 12)}… en dist/downloads`);
