@@ -168,3 +168,14 @@ test('compacta con un resumen del modelo y conserva lo reciente', async () => {
   assert.equal(messages.at(-1).content, 'respuesta 19');
   assert.ok(messages.length < 12);
 });
+
+test('puede encargar trabajo a otro equipo del usuario, y solo si hay alguno', async () => {
+  project();
+  const asked = [];
+  const engine = { delegate: async (a) => { asked.push(a); return { report: 'nginx está bien' }; } };
+  const r = await play([{ tools: [['work_on_device', { device: 'vps', task: 'mira nginx' }]] }, { content: 'Todo bien allí.' }], { devices: [{ name: 'vps', platform: 'linux' }] }, { engine });
+  assert.deepEqual(asked, [{ device: 'vps', task: 'mira nginx' }]);
+  assert.equal(r.of('tool_end')[0].detail.report, 'nginx está bien');
+  const none = await play([{ content: 'ok' }], {}, { engine });
+  assert.ok(!none.requests[0].body.tools.some(t => t.function.name === 'work_on_device'));
+});

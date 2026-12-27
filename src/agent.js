@@ -49,6 +49,7 @@ function createAgent(device, { log = () => {}, workerArgs = [process.argv[1], ['
     if (ev.t === 'history') {
       // The whole conversation is big: it travels at the end of the turn and now and then meanwhile.
       s.history = ev;
+      s.latest = ev.messages;
       if (Date.now() - s.lastHistory < 20000) return;
       s.lastHistory = Date.now();
     }
@@ -71,7 +72,7 @@ function createAgent(device, { log = () => {}, workerArgs = [process.argv[1], ['
     if (s && s.child.connected) return s;
     const [script, args] = workerArgs;
     const child = fork(script, args, { cwd: folder, env: { ...process.env, DEIZA_REMOTE: '1' }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true });
-    s = { child, folder, turnId: '', seq: s ? s.seq : 0, events: [], clients: s ? s.clients : new Map(), lastHistory: 0, history: null, usedAt: Date.now() };
+    s = { child, folder, turnId: '', seq: s ? s.seq : 0, events: [], clients: s ? s.clients : new Map(), lastHistory: 0, history: null, latest: null, usedAt: Date.now() };
     sessions.set(sid, s);
     child.on('message', ev => onEvent(sid, s, ev));
     child.on('error', err => log(`sesión: ${err.message}`));
@@ -144,6 +145,7 @@ function createAgent(device, { log = () => {}, workerArgs = [process.argv[1], ['
       if (!s) { tell(to, { k: 'gone', sid: m.sid }); return; }
       s.clients.set(who, to);
       for (const item of s.events) if (item.seq > Number(m.after || 0)) tell(to, item);
+      if (s.latest) tell(to, { k: 'history', sid: m.sid, messages: s.latest });
       if (!s.turnId) tell(to, { k: 'idle', sid: m.sid });
     } else if (m.k === 'post' && s && s.child.connected && m.msg && ['steer', 'approval', 'abort'].includes(m.msg.type)) {
       s.child.send(m.msg);

@@ -12,8 +12,9 @@
  *   history       the model conversation, to save it
  *   turn_end      stats and stop reason
  *
- * createEngine({ post, surface, computer, computerTools, renderPage, mcp })
+ * createEngine({ post, surface, computer, computerTools, renderPage, mcp, delegate })
  *   computer(name, args, { signal, mode }) runs a browser_* or desktop_* action; computerTools = names it supports.
+ *   delegate(args, signal) hands a task to the agent of another machine of the user (msg.devices lists them).
  */
 const fs = require('fs');
 const os = require('os');
@@ -31,6 +32,12 @@ const { streamCompletion, streamWithRetry, pause } = require('./client');
 const { loadSkills, skillsPrompt, useSkill, expandSkillCommand, SKILL_TOOL } = require('./skills');
 const { isBroadFolder } = require('./context');
 const { contextLimit, DEFAULT_MODEL, RETIRED_MESSAGE } = require('./config');
+
+const deviceTool = (devices) => ({
+  name: 'work_on_device',
+  description: `Hand a task to Deiza Code on another machine of the user and wait for its report. It works there with that machine's files and commands, and the user can follow it as a separate session. Machines available now: ${devices.map(d => `${d.name} (${d.platform})`).join(', ')}.`,
+  parameters: { type: 'object', properties: { device: { type: 'string', enum: devices.map(d => d.name) }, task: { type: 'string', description: 'Complete instruction: goal, paths and what to report. That agent does not see this conversation.' }, folder: { type: 'string', description: 'Folder there, absolute or starting with ~ (default: home).' } }, required: ['device', 'task'] },
+});
 
 const MAX_FAILED_ROUNDS = 4;
 const MAX_SESSION_ROUNDS = 2400;
@@ -51,7 +58,7 @@ const DEFAULT_EFFORT = 'medium';
 const INTERACTIVE_EFFORT = { low: 'low', medium: 'low', high: 'medium', ultra: 'medium', max: 'high' };
 
 const FILE_MUTATING = new Set(['edit_file', 'write_file', 'append_file', 'delete_path', 'move_path', 'download_file']);
-const MUTATING = new Set([...FILE_MUTATING, 'run_command', ...COMPUTER_MUTATING]);
+const MUTATING = new Set([...FILE_MUTATING, 'run_command', 'work_on_device', ...COMPUTER_MUTATING]);
 const PARALLEL_SAFE = new Set(['read_file', 'list_dir', 'search_files', 'find_files', 'fetch_url', 'web_search', 'image_search', 'scrape_page', 'view_image', 'use_skill', 'command_output']);
 const READ_ONLY_COMMAND = /^\s*(git\s+(status|log|diff|branch|show|blame|remote)|ls|dir|cat|type|pwd|which|where|wc|head|tail|grep|rg|find|tree|du|df|ps|uname|node\s+(-v|--version|--check)|npm\s+(ls|test|view|outdated|run\s+(test|lint|build|typecheck|check))|npx\s+(tsc|eslint|vitest|jest)|pytest|cargo\s+(check|test|clippy)|go\s+(test|vet|build))\b/i;
 /** A read-only command cannot hide a second one or write through a redirection. */
@@ -125,6 +132,7 @@ function toolTarget(name, a = {}) {
     case 'fetch_url': case 'scrape_page': return a.url || '';
     case 'download_file': return a.path || a.url || '';
     case 'invoke_subagent': return String(a.task || '').split('\n')[0].slice(0, 200);
+    case 'work_on_device': return `${a.device || ''}: ${String(a.task || '').split('\n')[0].slice(0, 160)}`;
     case 'use_skill': return a.name || '';
     case 'command_output': case 'command_stop': return a.id || '';
     case 'update_plan': return '';
@@ -165,6 +173,7 @@ function describeResult(name, a, res, before = {}) {
     case 'command_stop': return { status: 'ok', summary: 'Parado' };
     case 'set_workdir': return { status: 'ok', summary: '' };
     case 'use_skill': return { status: 'ok', summary: '' };
+    case 'work_on_device': return { status: 'ok', summary: '', detail: { report: String(res.report || '').slice(0, 20000) } };
     case 'invoke_subagent': return { status: 'ok', summary: count(res.steps || 0, 'paso', 'pasos'), detail: { report: String(res.report || '').slice(0, 20000) } };
     case 'view_image': return { status: 'ok', summary: fmtBytes(res.size_bytes || 0), detail: { path: showPath(a.path) } };
     default: return { status: 'ok', summary: '', detail: res && res.content ? { answer: String(res.content).slice(0, 4000) } : undefined };
@@ -274,7 +283,7 @@ async function compactHistory(auth, messages, signal) {
   }
 }
 
-function createEngine({ post, surface = 'terminal', computer = null, computerTools = [], renderPage = null, mcp = null } = {}) {
+function createEngine({ post, surface = 'terminal', computer = null, computerTools = [], renderPage = null, mcp = null, delegate = null } = {}) {
   let current = null;            // { abort, approvals, inbox, interrupt }
   let alwaysApprove = false;     // "apply everything" for the rest of this request
   const allowedComputer = new Set(computer ? computerTools : []);
@@ -320,6 +329,7 @@ function createEngine({ post, surface = 'terminal', computer = null, computerToo
       }
       if (name === 'use_skill') return useSkill(skills, a.name);
       if (name === 'invoke_subagent') return await runSubagent(a, ctx);
+      if (name === 'work_on_device') return await delegate(a, signal);
       if (COMPUTER_NAMES.has(name)) return await computer(name, a, { signal, mode });
       if (mcp && mcp.has(name)) return await mcp.call(name, a, signal);
       return await Tools[name](a, { signal, renderPage, approvedOutside, mode, effort, auth });
@@ -425,6 +435,7 @@ function createEngine({ post, surface = 'terminal', computer = null, computerToo
     if (mcp) { post({ t: 'status', text: 'Conectando herramientas', kind: 'thinking' }); await Promise.race([mcp.start(), pause(12000, abort.signal).catch(() => {})]); }
     const skills = loadSkills(msg.skills);
     const defs = toolDefinitions();
+    if (delegate && Array.isArray(msg.devices) && msg.devices.length) defs.push(deviceTool(msg.devices.slice(0, 20)));
     const byName = Object.fromEntries(defs.map(t => [t.name, t]));
     const specs = specsOf(defs);
     const systemPrompt = () => `${buildSystemPrompt(mode, { surface, language: msg.language, desktopControl: allowedComputer.has('desktop_click') })}${E.guide ? `\n${E.guide}\n` : ''}${skillsPrompt(skills)}${msg.extra ? `\n${msg.extra}\n` : ''}`;
@@ -545,7 +556,7 @@ function createEngine({ post, surface = 'terminal', computer = null, computerToo
       post({ t: 'tool_end', id: call.id, ms: Date.now() - t0, ...describeResult(call.name, a, res, before) });
       return res;
     };
-    const parallelSafe = (call) => call.args && byName[call.name] && !(call.name === 'scrape_page' && call.args.save_to) && (PARALLEL_SAFE.has(call.name) || (call.name === 'invoke_subagent' && !call.args.can_edit));
+    const parallelSafe = (call) => call.args && byName[call.name] && !(call.name === 'scrape_page' && call.args.save_to) && (PARALLEL_SAFE.has(call.name) || (call.name === 'invoke_subagent' && !call.args.can_edit) || (call.name === 'work_on_device' && mode === 'build'));
 
     let budget = E.maxTurns, progressAtCheckpoint = -1;
     try {

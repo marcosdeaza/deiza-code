@@ -13,7 +13,7 @@ function startWorker({ send, onMessage, surface = 'remote', hostBrowser = false 
   const pending = new Map();
   let seq = 0;
   /** Browser and desktop actions done by the host process. Aborts and timeouts never strand the turn. */
-  function askHost(name, args, { signal } = {}) {
+  function askHost(name, args, { signal, timeout = 60000 } = {}) {
     if (signal?.aborted) return Promise.resolve({ error: 'Acción detenida.', aborted: true });
     const requestId = `computer_${process.pid}_${++seq}`;
     return new Promise((resolve) => {
@@ -25,7 +25,7 @@ function startWorker({ send, onMessage, surface = 'remote', hostBrowser = false 
       };
       const cancel = (result) => { send({ t: 'computer_cancel', requestId }); finish(result); };
       const onAbort = () => cancel({ error: 'Acción detenida.', aborted: true });
-      const timer = setTimeout(() => cancel({ error: 'La acción agotó el tiempo de espera. Lee el estado actual antes de reintentar.', timed_out: true }), 60000);
+      const timer = setTimeout(() => cancel({ error: 'La acción agotó el tiempo de espera. Lee el estado actual antes de reintentar.', timed_out: true }), timeout);
       pending.set(requestId, finish);
       signal?.addEventListener('abort', onAbort, { once: true });
       send({ t: 'computer_request', requestId, name, args });
@@ -39,6 +39,7 @@ function startWorker({ send, onMessage, surface = 'remote', hostBrowser = false 
     computerTools: hostBrowser ? COMPUTER_TOOL_DEFINITIONS.map(t => t.name) : BROWSER_TOOL_NAMES,
     renderPage: hostBrowser ? (opts, signal) => askHost('render_page', opts, { signal }) : own.renderPage,
     mcp: mcp.count ? mcp : null,
+    delegate: hostBrowser ? (args, signal) => askHost('work_on_device', args, { signal, timeout: 4 * 60 * 60 * 1000 }) : null,
   });
   onMessage((msg) => {
     if (!msg || typeof msg !== 'object') return;

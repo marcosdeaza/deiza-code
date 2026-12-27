@@ -135,7 +135,7 @@ function diffLines(diff, max, limit = 40) {
 const VERBS = {
   read_file: 'Leer', write_file: 'Escribir', append_file: 'Añadir', edit_file: 'Editar', run_command: 'Terminal', list_dir: 'Explorar', search_files: 'Buscar', find_files: 'Buscar archivos', set_workdir: 'Ir a',
   command_output: 'Ver salida', command_stop: 'Parar', delete_path: 'Borrar', move_path: 'Mover', fetch_url: 'Leer web', scrape_page: 'Extraer datos', web_search: 'Buscar en la web', image_search: 'Buscar fotos', download_file: 'Descargar',
-  invoke_subagent: 'Subagente', view_image: 'Ver imagen', update_plan: 'Plan', use_skill: 'Skill',
+  invoke_subagent: 'Subagente', work_on_device: 'En otro equipo', view_image: 'Ver imagen', update_plan: 'Plan', use_skill: 'Skill',
   browser_open: 'Abrir página', browser_tabs: 'Ver pestañas', browser_snapshot: 'Leer página', browser_screenshot: 'Capturar página', browser_click: 'Pulsar', browser_type: 'Escribir en la página', browser_hover: 'Señalar', browser_drag: 'Arrastrar', browser_key: 'Tecla', browser_scroll: 'Desplazar', browser_history: 'Navegar', browser_board_move: 'Mover pieza', browser_close: 'Cerrar pestaña',
   desktop_apps: 'Ver aplicaciones', desktop_screenshot: 'Capturar pantalla', desktop_focus: 'Abrir aplicación', desktop_click: 'Pulsar', desktop_drag: 'Arrastrar', desktop_mouse_move: 'Mover puntero', desktop_type: 'Escribir', desktop_key: 'Tecla', desktop_scroll: 'Desplazar',
 };
