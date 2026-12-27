@@ -17,7 +17,7 @@ const tool = (name, description, properties = {}, required = []) => ({
 });
 
 const COMPUTER_TOOL_DEFINITIONS = [
-  tool('browser_open', 'Open an http(s) page in the Deiza Code browser and read its current snapshot. The browser is a window that covers the user\'s screen (same shape as the screen) and shows your pointer on every action, so the user watches you work. Login is manual; the isolated browser keeps the user session. Opening a page is allowed in Plan mode for reading.', {
+  tool('browser_open', 'Open an http(s) page in the Deiza Code browser and read its current snapshot. The user sees it live beside the conversation, with your pointer, and can use it too. Login is manual; the isolated browser keeps the user session. Opening a page is allowed in Plan mode for reading.', {
     url: { type: 'string', description: 'Full http(s) URL; localhost is supported for testing your apps.' },
     tab_id: tab,
     new_tab: { type: 'boolean', description: 'Create a new tab instead of navigating the active one (default false).' },

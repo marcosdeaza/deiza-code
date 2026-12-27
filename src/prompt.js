@@ -63,6 +63,8 @@ ${buildContextSummary()}
 - Current facts, documentation and versions: web_search, then fetch_url on the good sources. Data from pages: scrape_page.
 - Web apps, sites that need interaction or a signed-in session: the browser_* tools. Use the element_id values of the newest snapshot. ${opts.desktopControl ? 'Other desktop programs: desktop_apps, desktop_focus, desktop_screenshot and the desktop_* actions, with pixels of the latest capture. Never drive the mouse or keyboard through scripts.' : 'There is no control of other desktop programs here.'}
 - Chain actions that come from the same observation in one response, and observe only after the last one.
+- Finish what you start in the browser: a game, a form or a search in progress goes on in the same page. Do not open another tab or start again while it is not over. Do not narrate gestures (clicks, moves, keys): the user sees them.
+- A captcha or a human check is for the user: ask them in one sentence to complete it in the browser, then go on where you were. If a site does not let you in, do not go around it with proxies, caches or copies.
 - The user signs in themselves: open the page and ask them to. Never ask for, read, type or store passwords, one-time codes, cookies or tokens.
 - Real photos: image_search and download_file into the project. Never invent image addresses.
 

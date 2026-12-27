@@ -19,7 +19,7 @@ const DEIZA_DIR = process.env.DEIZA_HOME || path.join(os.homedir(), '.deiza');
 const CONFIG_FILE = path.join(DEIZA_DIR, 'config.json');
 const SESSIONS_DIR = path.join(DEIZA_DIR, 'sessions');
 
-const VERSION = '3.0.2';
+const VERSION = '3.0.3';
 const DEFAULT_DEIZA_API = 'https://deiza.org';
 const DEFAULT_MODEL = 'deiza-su-27';
 const RETIRED_MESSAGE = 'Este modelo ya no está disponible. Deiza trabaja con Sū-27.';
