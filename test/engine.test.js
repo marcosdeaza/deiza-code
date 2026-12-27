@@ -179,3 +179,39 @@ test('puede encargar trabajo a otro equipo del usuario, y solo si hay alguno', a
   const none = await play([{ content: 'ok' }], {}, { engine });
   assert.ok(!none.requests[0].body.tools.some(t => t.function.name === 'work_on_device'));
 });
+
+const review = (status, next_action = '') => ({ tools: [['task_completion_review', { status, rationale: 'porque sí', next_action }]] });
+
+test('infinito: repasa siempre lo hecho y sigue hasta que de verdad está', async () => {
+  const dir = project();
+  const r = await play([
+    { tools: [['write_file', { path: 'a.txt', content: 'uno' }]] }, { content: 'Hecho.' }, review('continue', 'Falta b.txt'),
+    { tools: [['write_file', { path: 'b.txt', content: 'dos' }]] }, { content: 'Ahora sí.' }, review('completed'),
+  ], { input: 'crea a.txt y b.txt', effort: 'infinite' });
+  assert.ok(fs.existsSync(path.join(dir, 'b.txt')));
+  assert.equal(r.end.stopReason, 'done');
+  assert.equal(r.requests.length, 6);
+  assert.equal(r.requests[0].body.reasoning_effort, 'high');
+  assert.match(r.requests[0].body.messages[0].content, /Effort: INFINITE/);
+});
+
+test('infinito: un saludo no se repasa', async () => {
+  project();
+  const r = await play([{ content: '¡Hola!' }], { input: 'hola', effort: 'infinite' });
+  assert.equal(r.requests.length, 1);
+});
+
+test('infinito: aguanta un corte largo; los demás niveles se rinden y lo cuentan', async () => {
+  const down = Array.from({ length: 15 }, () => ({ status: 503, body: { error: { message: 'upstream' } } }));
+  project();
+  const r = await play([...down, { content: 'Ya he vuelto.' }], { input: 'hola', effort: 'infinite' });
+  assert.equal(r.end.stopReason, 'done');
+  const s = await play([...down, { content: 'Ya he vuelto.' }], { input: 'hola', effort: 'ultra' });
+  assert.equal(s.end.stopReason, 'error');
+});
+
+test('«max», el nombre antiguo, es Ultra', async () => {
+  project();
+  const r = await play([{ content: 'Hola.' }], { input: 'hola', effort: 'max' });
+  assert.match(r.requests[0].body.messages[0].content, /Effort: ULTRA/);
+});

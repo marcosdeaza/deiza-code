@@ -8,7 +8,7 @@ const { StringDecoder } = require('string_decoder');
 const { DEFAULT_MODEL, VERSION, RETIRED_MESSAGE } = require('./config');
 
 const FATAL = new Set(['ABORTED', 'AUTH_EXPIRED', 'PLAN_REQUIRED', 'USAGE_LIMIT', 'MODEL_RETIRED', 'UPDATE_REQUIRED']);
-const API_EFFORT = { low: 'low', medium: 'medium', high: 'high', ultra: 'high', max: 'high' };
+const API_EFFORT = { low: 'low', medium: 'medium', high: 'high', ultra: 'high', infinite: 'high' };
 
 function completionsUrl(auth) {
   if (!auth.endpoint) return `${String(auth.origin || 'https://deiza.org').replace(/\/+$/, '')}/api/code/chat/completions`;
@@ -146,6 +146,9 @@ function pause(ms, signal) {
 const RETRY_MS = [2000, 3000, 5000, 8000, 12000, 15000, 20000, 25000, 30000, 30000, 30000, 30000].map(ms => Math.round(ms * Number(process.env.DEIZA_RETRY_SCALE || 1)));
 const TRANSIENT = /timeout|tiempo|cerró antes|interrumpid|aborted|reset|socket|upstream|502|503|504|conexión|no est[aá] disponible|unavailable|temporarily/i;
 
+const isOutage = (err) => !err.nonRetryable && !FATAL.has(String(err.message || '')) && Boolean(err.retryable || err.status === 429 || err.status >= 500
+  || TRANSIENT.test(String(err.message || '')) || /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|ENOTFOUND/.test(String(err.code || '')));
+
 /** Retries what is temporary. A cut answer comes back as `finishReason: 'incomplete'`, never replayed. */
 async function streamWithRetry(auth, params, { onRetry, onCut } = {}) {
   for (let attempt = 0; ; attempt++) {
@@ -153,12 +156,11 @@ async function streamWithRetry(auth, params, { onRetry, onCut } = {}) {
       const msg = String(err.message || '');
       if (params.signal?.aborted || FATAL.has(msg)) throw err;
       if (err.partial) { onCut?.(); return err.partial; }
-      const transient = !err.nonRetryable && (err.retryable || err.status === 429 || err.status >= 500 || TRANSIENT.test(msg) || /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|ENOTFOUND/.test(String(err.code || '')));
-      if (!transient || attempt >= RETRY_MS.length) throw err;
+      if (!isOutage(err) || attempt >= RETRY_MS.length) throw err;
       onRetry?.(attempt + 1, RETRY_MS.length);
       await pause(RETRY_MS[attempt], params.signal);
     }
   }
 }
 
-module.exports = { streamCompletion, streamWithRetry, pause, completionsUrl, parseQuota, FATAL };
+module.exports = { streamCompletion, streamWithRetry, isOutage, pause, completionsUrl, parseQuota, FATAL };

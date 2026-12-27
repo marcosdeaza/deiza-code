@@ -90,7 +90,7 @@ function completionSafeResult(value, depth = 0) {
   return result;
 }
 
-function createTaskCompletion({ request, mode = 'build', messages = [], context = [] } = {}) {
+function createTaskCompletion({ request, mode = 'build', messages = [], context = [], nudges = TASK_COMPLETION_NUDGES } = {}) {
   const currentRequest = String(request || '');
   const planOnly = completionOnlyPlan(currentRequest, mode);
   let actionRequested = completionActionRequest(currentRequest);
@@ -195,7 +195,7 @@ Failed commands may be expected diagnostics (e.g. a failing regression test befo
     let next = report?.next_action || (!report ? 'Comprueba la petición actual y responde con el resultado completo apoyado en las herramientas; la revisión de finalización no fue válida.' : 'Termina las acciones autorizadas pendientes antes de cerrar.');
     if (unfinished.pending.length) next += ` Pasos aún abiertos: ${unfinished.pending.map(s => s.title).join('; ')}. Si ya están hechos, actualiza el plan con su estado real.`;
     if (unfinished.promise) next += ' La última respuesta anuncia una acción aún pendiente; ejecútala y comprueba su resultado.';
-    if (consecutiveNudges > TASK_COMPLETION_NUDGES) return { action: 'stop', reason: 'incomplete', rationale: report?.rationale || 'El agente no pudo acreditar la finalización de la petición.', attempts };
+    if (consecutiveNudges > nudges) return { action: 'stop', reason: 'incomplete', rationale: report?.rationale || 'El agente no pudo acreditar la finalización de la petición.', attempts };
     return { action: 'continue', reason: 'incomplete', rationale: report?.rationale || 'La revisión de finalización no devolvió un informe válido.', attempts,
       reminder: `[CONTINUACIÓN AUTOMÁTICA DE LA TAREA ACTUAL]\nPetición del usuario: ${completionClip(currentRequest, 12000)}\n${next}\nContinúa con las herramientas dentro de esta autorización. No pidas al usuario que diga «continúa». Si necesitas una decisión, inicio de sesión o permiso real, explícalo con precisión. No repitas acciones rechazadas ni amplíes el encargo.` };
   }

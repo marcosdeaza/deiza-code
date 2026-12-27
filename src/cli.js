@@ -15,7 +15,7 @@ const { COMPUTER_TOOL_DEFINITIONS } = require('./computer-tools');
 const { createMcp } = require('./mcp');
 const { loadSkills } = require('./skills');
 const { getGitContext, getProjectFiles, isBroadFolder } = require('./context');
-const { saveConfig, VERSION, MODES, EFFORTS, EFFORT_NAMES, MODEL_INFO, DEFAULT_MODEL, RETIRED_MESSAGE, normalizeModel, contextLimit, IS_CLOSED, isDeizaHost, normalizeUrl } = require('./config');
+const { saveConfig, VERSION, MODES, EFFORTS, EFFORT_NAMES, normalizeEffort, MODEL_INFO, DEFAULT_MODEL, RETIRED_MESSAGE, normalizeModel, contextLimit, IS_CLOSED, isDeizaHost, normalizeUrl } = require('./config');
 const { runLoginFlow, fetchUsage } = require('./auth');
 const { createSession, saveSession, loadSessionAsync, listSessionsWithCloud, getLatestSession, updateSessionTitleFromPrompt, addSessionTokens, getActiveContextTokens, configureCloudSync } = require('./session');
 const { getClipboardImage, detectImageInText } = require('./clipboard');
@@ -374,7 +374,7 @@ async function startChat(cfg, { resume = false, prompt = '' } = {}) {
         return true;
       }
       case 'effort': {
-        const pick = EFFORTS.includes(rest) ? rest : await tui.select({ title: 'Esfuerzo', options: EFFORTS.map(e => ({ label: EFFORT_NAMES[e], value: e, current: e === cfg.effort, help: { low: 'rápido y directo', medium: 'equilibrado', high: 'razona más y verifica', ultra: 'planifica y revisa su propio trabajo', max: 'lo más a fondo; tarda y gasta más' }[e] })) });
+        const pick = EFFORTS.includes(rest) || rest === 'max' ? normalizeEffort(rest) : await tui.select({ title: 'Esfuerzo', options: EFFORTS.map(e => ({ label: EFFORT_NAMES[e], value: e, current: e === cfg.effort, help: { low: 'rápido y directo', medium: 'equilibrado', high: 'razona más y verifica', ultra: 'planifica, prueba y revisa su propio trabajo', infinite: 'no para hasta terminarlo; gasta más' }[e] })) });
         if (pick) { cfg.effort = pick; saveConfig(cfg); tui.print(`  Esfuerzo: ${EFFORT_NAMES[pick].toLowerCase()}.`, ''); }
         return true;
       }

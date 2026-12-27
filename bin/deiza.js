@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** DEIZA CODE — Command line entry point. */
 const readline = require('readline');
-const { loadConfig, saveConfig, VERSION, IS_CLOSED, EFFORTS, MODES, normalizeModel, normalizeUrl, isDeizaHost } = require('../src/config');
+const { loadConfig, saveConfig, VERSION, IS_CLOSED, EFFORTS, MODES, normalizeModel, normalizeUrl, isDeizaHost, normalizeEffort } = require('../src/config');
 
 const HELP = `
 Deiza Code ${VERSION}
@@ -13,7 +13,7 @@ Deiza Code ${VERSION}
 
 Opciones
   --plan, --copilot, --build  Modo: solo leer y proponer, pedir permiso, o autónomo
-  --effort <nivel>            low, medium, high, ultra o max
+  --effort <nivel>            low, medium, high, ultra o infinite
   --json                      Con -p: los pasos en JSON, uno por línea
   -y                          Con -p: acepta los permisos sin preguntar${IS_CLOSED ? '' : `
   --endpoint <url>            Otro motor compatible con OpenAI (Ollama, vLLM, LM Studio…)
@@ -62,7 +62,7 @@ async function main() {
     if (a === '-p' || a === '--prompt' || a === '--print') { once = true; if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) prompt = args[++i]; }
     else if (a === '-c' || a === '--continue' || a === '--resume') resume = true;
     else if (MODES.includes(a.replace(/^--/, '')) && a.startsWith('--')) cfg.mode = a.slice(2);
-    else if (a === '--effort') { const e = value(i++, a); if (!EFFORTS.includes(e)) throw new Error(`Esfuerzo no válido: ${e}. Usa ${EFFORTS.join(', ')}.`); cfg.effort = e; }
+    else if (a === '--effort') { const e = value(i++, a); if (!EFFORTS.includes(e) && e !== 'max') throw new Error(`Esfuerzo no válido: ${e}. Usa ${EFFORTS.join(', ')}.`); cfg.effort = normalizeEffort(e); }
     else if (a === '--endpoint' && !IS_CLOSED) { const u = normalizeUrl(value(i++, a)); Object.assign(cfg, isDeizaHost(u) ? { endpoint: '', apiBase: cfg.accountBase, isCustomEndpoint: false } : { endpoint: u, apiBase: u, isCustomEndpoint: true, model: cfg.endpointModel || 'default' }); saveConfig(cfg); }
     else if (a === '--model') { const m = value(i++, a); if (cfg.isCustomEndpoint) { cfg.model = cfg.endpointModel = m; saveConfig(cfg); } else cfg.model = normalizeModel(m); }
     else if (a === '--key' && !IS_CLOSED) { cfg.endpointKey = value(i++, a); saveConfig(cfg); }

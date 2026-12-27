@@ -19,7 +19,7 @@ const DEIZA_DIR = process.env.DEIZA_HOME || path.join(os.homedir(), '.deiza');
 const CONFIG_FILE = path.join(DEIZA_DIR, 'config.json');
 const SESSIONS_DIR = path.join(DEIZA_DIR, 'sessions');
 
-const VERSION = '3.0.0';
+const VERSION = '3.0.1';
 const DEFAULT_DEIZA_API = 'https://deiza.org';
 const DEFAULT_MODEL = 'deiza-su-27';
 const RETIRED_MESSAGE = 'Este modelo ya no está disponible. Deiza trabaja con Sū-27.';
@@ -31,8 +31,8 @@ const MODEL_ALIASES = Object.fromEntries(['su-27', 'su27', 'su', 'sū', 'sū-27'
   .map(a => [a, DEFAULT_MODEL]));
 const isRetiredModel = (m) => /^(deiza-|deiza )?(gas|liquid|solid|plasma|vainilla|vanilla|lyra|aria|omniscient)\b/i.test(String(m || '').trim());
 
-const EFFORTS = ['low', 'medium', 'high', 'ultra', 'max'];
-const EFFORT_NAMES = { low: 'Bajo', medium: 'Medio', high: 'Alto', ultra: 'Ultra', max: 'Máximo' };
+const EFFORTS = ['low', 'medium', 'high', 'ultra', 'infinite'];
+const EFFORT_NAMES = { low: 'Rápido', medium: 'Medio', high: 'Alto', ultra: 'Ultra', infinite: 'Infinito' };
 const DEFAULT_EFFORT = 'medium';
 
 const contextLimit = (model) => (MODEL_INFO[model] ? MODEL_INFO[model].context : 131072);
@@ -64,7 +64,7 @@ function normalizeMode(mode) {
   return MODES.includes(m) ? m : DEFAULT_MODE;
 }
 
-const normalizeEffort = (effort) => (EFFORTS.includes(effort) ? effort : DEFAULT_EFFORT);
+const normalizeEffort = (effort) => (effort === 'max' ? 'ultra' : EFFORTS.includes(effort) ? effort : DEFAULT_EFFORT);   // «max» was the name of Ultra in 3.0.0
 
 /** What the user typed → the model id. Anything that is not Sū-27 throws RETIRED_MESSAGE. */
 function normalizeModel(value, isCustom = false) {

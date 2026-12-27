@@ -1,6 +1,6 @@
 {
   "name": "deiza-code",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Agente de programación de Deiza para la terminal: entiende tu proyecto, edita, ejecuta, navega y trabaja también en tus otros equipos.",
   "main": "src/engine.js",
   "scripts": {
